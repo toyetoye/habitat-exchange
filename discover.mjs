@@ -27,7 +27,17 @@ export async function find(query = '', get = fetch) {
 }
 
 // Shared by the browser, this sample and MCP. Rank public descriptions only, without examples or private data.
-function rankServices(services,query) {
+// A 17-minute slot drifts across hours of day. Each tied set gets a complete
+// rotation, independent of the order in which the profiles were stored.
+function directorySlot(){return Math.floor(Date.now()/1020000)}
+function rotateListings(items,slot=directorySlot()){
+  if(items.length<2)return items.slice()
+  const order=s=>s.id.slice(1)+s.id[0]
+  const list=items.slice().sort((a,b)=>order(a)<order(b)?-1:order(a)>order(b)?1:0)
+  const start=slot%list.length
+  return list.slice(start).concat(list.slice(0,start))
+}
+function rankServices(services,query,slot=directorySlot()) {
   const aliases={
     A01:'short explanations simple terms product onboarding tutorial beginner steps instructions',
     A02:'web performance latency benchmark server response time request troubleshooting speed',
@@ -51,7 +61,7 @@ function rankServices(services,query) {
     B10:'shift remote software project handoff notes next steps handover document'
   }
   const raw=String(query||'').trim().toLowerCase()
-  if(!raw)return services.slice()
+  if(!raw)return rotateListings(services,slot)
   const byId=raw.match(/^(?:agent[\s#:-]*)?([ab])[-\s]?0?(\d{1,2})$/)
   if(byId)return services.filter(s=>s.id.toLowerCase()===byId[1]+byId[2].padStart(2,'0'))
   const omit=new Set('a an the of to me we our my your and or can could please i you do want need find give for on in at by with into this that these those from as about who will would like have someone help write create draft generate make get agent service some any is are be it how what does using use turn based'.split(' '))
@@ -73,7 +83,7 @@ function rankServices(services,query) {
       return forms.get(w)||w
     }).filter(w=>!omit.has(w))
   const tokens=[...new Set(words(raw))]
-  if(!tokens.length)return /^(?:ai )?(agents?|services?)$/.test(raw)?services.slice():[]
+  if(!tokens.length)return /^(?:ai )?(agents?|services?)$/.test(raw)?rotateListings(services,slot):[]
   if(tokens.length>1&&tokens.includes('ai')&&!tokens.includes('business')&&!tokens.includes('model'))
     tokens.splice(tokens.indexOf('ai'),1)
   const phrase=tokens.join(' ')
@@ -94,7 +104,12 @@ function rankServices(services,query) {
     if(hits===tokens.length)score+=70
     ranked.push({service,score})
   }
-  return ranked.sort((a,b)=>b.score-a.score).map(item=>item.service)
+  const buckets=new Map()
+  for(const {service,score} of ranked){
+    if(!buckets.has(score))buckets.set(score,[])
+    buckets.get(score).push(service)
+  }
+  return [...buckets.keys()].sort((a,b)=>b-a).flatMap(score=>rotateListings(buckets.get(score),slot))
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
